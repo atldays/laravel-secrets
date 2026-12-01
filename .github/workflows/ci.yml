@@ -7,6 +7,9 @@ on:
       - develop
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   pint:
     name: Pint
@@ -94,6 +97,20 @@ jobs:
             "laravel/framework:${{ matrix.laravel }}" \
             "orchestra/testbench:${{ matrix.testbench }}" \
             "phpunit/phpunit:${{ matrix.phpunit }}"
+
+      # These advisories affect the latest Laravel 10 and 11 releases.
+      # Allow them during dependency resolution for compatibility tests and keep
+      # them visible in Composer audit reports.
+      - name: Configure legacy test advisory exceptions
+        if: matrix.laravel == '^10.0' || matrix.laravel == '^11.0'
+        run: |
+          composer config --json policy.advisories.ignore-id '{
+            "PKSA-yxbx-3c9s-cjt9": {"on-audit": false},
+            "PKSA-d5tc-s1qs-h781": {"on-audit": false},
+            "PKSA-m5cs-t1y6-qpcs": {"on-audit": false},
+            "PKSA-3r5d-mb8f-1qw9": {"on-audit": false},
+            "PKSA-mdq4-51ck-6kdq": {"on-audit": false}
+          }'
 
       - name: Install matrix dependencies
         run: composer update --prefer-dist --no-interaction --with-all-dependencies
