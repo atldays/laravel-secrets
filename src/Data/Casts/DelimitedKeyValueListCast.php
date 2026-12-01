@@ -15,6 +15,12 @@ class DelimitedKeyValueListCast implements Cast
      */
     public function cast(DataProperty $property, mixed $value, array $properties, CreationContext $context): array|Uncastable
     {
+        return $this->parse($value);
+    }
+
+    /** @return array<string, list<string>>|Uncastable */
+    public function parse(mixed $value): array|Uncastable
+    {
         if (is_array($value)) {
             return $this->normalizeArray($value);
         }

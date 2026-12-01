@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Atldays\Secrets\Support;
 
 use Atldays\Secrets\Data\SecretsPayload;
+use Closure;
 use Illuminate\Contracts\Cache\Repository as Cache;
 
 class SecretsStore
 {
     public function __construct(
-        protected Cache $cache,
+        protected Cache|Closure $cache,
         ?string $key = null,
         int|string|null $ttl = null,
     ) {
@@ -26,23 +27,32 @@ class SecretsStore
     {
         $payload = $payload->toArray();
 
-        $this->cache->put($this->key, $payload, $this->ttl * 60);
+        $this->repository()->put($this->key, $payload, $this->ttl * 60);
     }
 
     public function get(): SecretsPayload
     {
-        $payload = $this->cache->get($this->key, []);
+        $payload = $this->repository()->get($this->key, []);
 
         return SecretsPayload::from(is_array($payload) ? $payload : []);
     }
 
     public function clear(): bool
     {
-        return $this->cache->forget($this->key);
+        return $this->repository()->forget($this->key);
     }
 
     public function key(): string
     {
         return $this->key;
+    }
+
+    protected function repository(): Cache
+    {
+        if ($this->cache instanceof Closure) {
+            $this->cache = ($this->cache)();
+        }
+
+        return $this->cache;
     }
 }

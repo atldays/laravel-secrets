@@ -31,6 +31,8 @@ class SecretsCommandsTest extends TestCase
 
         $this->artisan('secrets:list')
             ->expectsOutputToContain('APP_KEY')
+            ->expectsOutputToContain('********')
+            ->doesntExpectOutputToContain('ba*')
             ->doesntExpectOutputToContain('base64:test-key')
             ->doesntExpectOutputToContain('secret-password')
             ->assertSuccessful();

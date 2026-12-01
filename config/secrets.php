@@ -94,6 +94,28 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Secret Validation
+    |--------------------------------------------------------------------------
+    |
+    | List the provider keys that secrets:config-cache checks before writing
+    | the Laravel configuration cache. Both lists are empty by default.
+    |
+    | required
+    | A missing, empty, or whitespace-only value stops the build.
+    |
+    | optional
+    | A missing, empty, or whitespace-only value produces a warning and
+    | preserves the fresh Laravel configuration value at each mapped path.
+    |
+    */
+
+    'validation' => [
+        'required' => [],
+        'optional' => [],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Drivers
     |--------------------------------------------------------------------------
     |
@@ -140,6 +162,21 @@ return [
             */
 
             'version' => env('AWS_SECRETS_MANAGER_VERSION', '2017-10-17'),
+
+            /*
+            |--------------------------------------------------------------------------
+            | Secret Identifier
+            |--------------------------------------------------------------------------
+            |
+            | Set the secret's exact name in AWS Secrets Manager or its full ARN.
+            | The driver reads that secret directly using GetSecretValue.
+            |
+            | When this setting is empty, the driver lists secrets and applies
+            | the filter settings below.
+            |
+            */
+
+            'secret_id' => env('AWS_SECRETS_MANAGER_SECRET_ID'),
 
             /*
             |--------------------------------------------------------------------------

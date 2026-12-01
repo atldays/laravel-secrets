@@ -8,6 +8,7 @@ use Atldays\Secrets\Contracts\{Driver, SecretFilter};
 use Atldays\Secrets\Data\{AwsSecretManagerConfig, SecretReference};
 use Atldays\Secrets\Exceptions\{InvalidFilterMode, InvalidKeyStrategy, InvalidSecretFilter, MissingSecretIdentifier};
 use Atldays\Secrets\Support\SecretValue;
+use Aws\ResultInterface;
 use Aws\SecretsManager\SecretsManagerClient;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Str;
@@ -22,14 +23,33 @@ class AwsSecretManager implements Driver
      */
     protected ?array $filters = null;
 
-    public function __construct(
-        protected AwsSecretManagerConfig $config,
-    ) {}
+    public function __construct(protected AwsSecretManagerConfig $config) {}
 
     /**
      * @throws JsonException
      */
     public function fetch(): array
+    {
+        $secretId = trim($this->config->secretId ?? '');
+        $secrets = $secretId === '' ? $this->fetchFiltered() : $this->fetchDirect($secretId);
+
+        ksort($secrets);
+
+        return $secrets;
+    }
+
+    private function fetchDirect(string $secretId): array
+    {
+        $result = $this->client()->getSecretValue(['SecretId' => $secretId]);
+        $name = $result->get('Name');
+        if (!is_string($name) || $name === '') {
+            $name = str_starts_with($secretId, 'arn:') ? null : $secretId;
+        }
+
+        return $this->normalizeValue($result, $name);
+    }
+
+    private function fetchFiltered(): array
     {
         $secrets = [];
 
@@ -40,8 +60,6 @@ class AwsSecretManager implements Driver
 
             $secrets = array_merge($secrets, $this->normalizeSecret($reference));
         }
-
-        ksort($secrets);
 
         return $secrets;
     }
@@ -132,6 +150,11 @@ class AwsSecretManager implements Driver
             'SecretId' => $reference->identifier ?? throw MissingSecretIdentifier::awsSecretManager(),
         ]);
 
+        return $this->normalizeValue($result, $reference->name);
+    }
+
+    private function normalizeValue(ResultInterface $result, ?string $name): array
+    {
         $value = $result->get('SecretString');
 
         if (!is_string($value) || $value === '') {
@@ -165,7 +188,7 @@ class AwsSecretManager implements Driver
         }
 
         return [
-            $this->deriveKey($reference->name) => $value,
+            $this->deriveKey($name ?? throw MissingSecretIdentifier::awsSecretManager()) => $value,
         ];
     }
 

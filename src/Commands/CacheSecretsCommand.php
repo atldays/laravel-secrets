@@ -16,12 +16,14 @@ class CacheSecretsCommand extends Command
 
     protected $description = 'Fetch secrets from the provider and store them in the configured cache.';
 
-    public function handle(SecretsManager $manager, SecretsStore $store): int
+    public function handle(): int
     {
         try {
+            $manager = $this->getLaravel()->make(SecretsManager::class);
+            $store = $this->getLaravel()->make(SecretsStore::class);
             $payload = $manager->cache($this->option('driver') ?: null);
-        } catch (Throwable $exception) {
-            $this->components->error($exception->getMessage());
+        } catch (Throwable) {
+            $this->components->error('Could not fetch or store secrets from the configured provider.');
 
             return self::FAILURE;
         }
