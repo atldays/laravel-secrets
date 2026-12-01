@@ -32,6 +32,7 @@ class AwsSecretManagerConfig extends Data
         public readonly array $prefixes = [],
         #[WithCast(DelimitedStringListCast::class)]
         public readonly array $names = [],
+        public readonly ?string $secretId = null,
     ) {}
 
     public static function fromConfig(Config $config): self
@@ -55,13 +56,15 @@ class AwsSecretManagerConfig extends Data
             'keyStrategy' => $config['key_strategy'] ?? null,
             'listMaxResults' => self::listMaxResults($config['list_max_results'] ?? null),
             'filterMode' => $config['filter_mode'] ?? null,
-            'filters' => $filters,
-            'tags' => $filterOptions['tags'] ?? null,
-            'prefixes' => $filterOptions['prefixes'] ?? null,
-            'names' => $filterOptions['names'] ?? null,
+            'filters' => $filters === null ? null : (new FilterClassListCast)->parse($filters),
+            'tags' => (new DelimitedKeyValueListCast)->parse($filterOptions['tags'] ?? []),
+            'prefixes' => (new DelimitedStringListCast)->parse($filterOptions['prefixes'] ?? []),
+            'names' => (new DelimitedStringListCast)->parse($filterOptions['names'] ?? []),
+            'secretId' => $config['secret_id'] ?? null,
         ], static fn (mixed $value): bool => $value !== null);
 
-        return self::from($payload);
+        // The Laravel Data creation pipeline may resolve the application's default cache.
+        return new self(...$payload);
     }
 
     protected static function listMaxResults(mixed $value): ?int

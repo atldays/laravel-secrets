@@ -6,6 +6,8 @@ namespace Atldays\Secrets\Commands;
 
 use Atldays\Secrets\Facades\Secrets;
 use Illuminate\Console\Command;
+use Symfony\Component\Console\Output\OutputInterface;
+use Throwable;
 
 class GetSecretCommand extends Command
 {
@@ -22,9 +24,15 @@ class GetSecretCommand extends Command
     public function handle(): int
     {
         $name = (string)$this->argument('name');
-        $secrets = $this->option('fresh')
-            ? Secrets::fetch($this->option('driver') ?: null)
-            : Secrets::values();
+        try {
+            $secrets = $this->option('fresh')
+                ? Secrets::fetch($this->option('driver') ?: null)
+                : Secrets::values();
+        } catch (Throwable) {
+            $this->components->error('Could not read secrets from the requested source.');
+
+            return self::FAILURE;
+        }
 
         if (!array_key_exists($name, $secrets)) {
             $this->components->error("Secret [{$name}] was not found.");
@@ -39,7 +47,7 @@ class GetSecretCommand extends Command
                 return self::FAILURE;
             }
 
-            $this->line($value);
+            $this->output->writeln($value, OutputInterface::OUTPUT_RAW);
 
             return self::SUCCESS;
         }
@@ -54,7 +62,7 @@ class GetSecretCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->components->twoColumnDetail($name, $this->maskSecretForConsole($value));
+        $this->components->twoColumnDetail($name, '********');
 
         return self::SUCCESS;
     }
@@ -68,16 +76,5 @@ class GetSecretCommand extends Command
         $this->components->error('Revealing secrets in production requires --force.');
 
         return false;
-    }
-
-    protected function maskSecretForConsole(string $value): string
-    {
-        $length = strlen($value);
-
-        if ($length <= 4) {
-            return str_repeat('*', $length);
-        }
-
-        return substr($value, 0, 2) . str_repeat('*', max($length - 4, 4)) . substr($value, -2);
     }
 }

@@ -12,6 +12,12 @@ class FilterClassListCast implements Cast
 {
     public function cast(DataProperty $property, mixed $value, array $properties, CreationContext $context): array
     {
+        return $this->parse($value);
+    }
+
+    /** @return list<string> */
+    public function parse(mixed $value): array
+    {
         if (is_string($value)) {
             $value = trim($value);
 

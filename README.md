@@ -35,18 +35,12 @@ That works well in local development, but in production it often means:
 - infrastructure and application config drift apart
 - secret storage is handled outside a dedicated secret manager
 
-Laravel Secrets keeps the familiar Laravel config flow, but moves secret storage to a provider and uses Laravel cache as the runtime handoff.
+Laravel Secrets loads values from a provider and makes them available through Laravel's configuration.
 
 ## How It Works
 
-The package uses a simple two-step flow:
-
-1. `php artisan secrets:cache` fetches secrets from every configured driver, or from one driver when you pass `--driver`.
-2. The resulting payload is stored in the configured Laravel cache store.
-3. During application boot, the package reads only that cached payload.
-4. The package writes the resolved values into Laravel's env repository and into the config paths defined in `config_variables`.
-
-No provider calls are made while handling a normal HTTP request, queue job, or console command unless you explicitly ask for fresh values.
+- `php artisan secrets:config-cache --no-interaction` fetches and validates secrets at deployment time and publishes Laravel's configuration cache. Normal application startup reads mapped values through `config()` without contacting the provider or the package cache.
+- `php artisan secrets:cache` stores the provider payload in the configured cache store. At boot, the package can read that payload and apply values to Laravel's env repository and the paths in `config_variables`.
 
 ## Supported Drivers
 
@@ -88,12 +82,9 @@ Minimal setup:
 use Atldays\Secrets\Drivers\AwsSecretManager;
 
 return [
-    'apply_secrets' => env('SECRETS_APPLY', true),
-
-    'cache' => [
-        'store' => env('SECRETS_CACHE_STORE', 'file'),
-        'key' => env('SECRETS_CACHE_KEY', 'laravel-secrets'),
-        'ttl' => env('SECRETS_CACHE_TTL', 43200),
+    'validation' => [
+        'required' => ['APP_KEY', 'DB_PASSWORD'],
+        'optional' => [],
     ],
 
     'config_variables' => [
@@ -107,27 +98,19 @@ return [
     'drivers' => [
         AwsSecretManager::class => [
             'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
-            'version' => env('AWS_SECRETS_MANAGER_VERSION', '2017-10-17'),
-            'key_strategy' => env('AWS_SECRETS_MANAGER_KEY_STRATEGY', 'basename'),
-            'filter' => \Atldays\Secrets\Filters\AwsSecretManagerFilter::class,
-            'filter_mode' => env('AWS_SECRETS_MANAGER_FILTER_MODE', 'or'),
-            'filter_options' => [
-                'tags' => env('AWS_SECRETS_MANAGER_TAGS'),
-                'prefixes' => env('AWS_SECRETS_MANAGER_PREFIXES'),
-                'names' => env('AWS_SECRETS_MANAGER_NAMES'),
-            ],
+            'secret_id' => env('AWS_SECRETS_MANAGER_SECRET_ID'),
         ],
     ],
 ];
 ```
 
-Then refresh the cache:
+Set `AWS_SECRETS_MANAGER_SECRET_ID` to the exact name or ARN of the AWS secret containing those keys, then prepare the configuration cache.
 
 ```bash
-php artisan secrets:cache
+php artisan secrets:config-cache --no-interaction
 ```
 
-From that point on, the application boots with cached secrets applied to the env repository and to the config paths you mapped in `config_variables`.
+The application can now read the mapped values through `config()`.
 
 ## Configuration
 
@@ -175,6 +158,24 @@ Example:
 ]
 ```
 
+### `validation`
+
+The `secrets:config-cache` command checks the merged provider payload before writing the cache. Configure both lists with provider key names in `config/secrets.php`. The lists default to empty.
+
+```php
+'validation' => [
+    'required' => ['APP_KEY', 'REDIS_PASSWORD'],
+    'optional' => ['MAIL_PASSWORD'],
+],
+'config_variables' => [
+    'app.key' => 'APP_KEY',
+    'database.redis.default.password' => 'REDIS_PASSWORD',
+    'mail.mailers.smtp.password' => 'MAIL_PASSWORD',
+],
+```
+
+A missing key, empty string, or whitespace-only string fails the build for a required secret. An optional secret in the same state produces a warning and keeps its configured fallback. Mapped strings are copied verbatim, including `'0'` and leading or trailing spaces.
+
 ## AWS Secret Manager
 
 ### Driver Configuration
@@ -183,6 +184,7 @@ The AWS driver supports:
 
 - `region`
 - `version`
+- `secret_id`
 - `key_strategy`
 - `list_max_results`
 - `filter`
@@ -211,6 +213,12 @@ use Atldays\Secrets\Filters\AwsSecretManagerFilter;
     ],
 ],
 ```
+
+### Read a secret by exact name or ARN
+
+Set `AWS_SECRETS_MANAGER_SECRET_ID` or set `secret_id` in the AWS driver configuration. The driver calls `GetSecretValue` directly for that secret, bypassing listing and filters. With an empty `secret_id`, the driver uses the configured filters. For a plain-text or binary value, `key_strategy` uses the secret name returned by AWS.
+
+Grant the runtime role `secretsmanager:GetSecretValue` on the exact secret ARN. If the secret uses a customer-managed KMS key, also grant `kms:Decrypt` on that key and allow the role to use it in the key policy. See the [AWS GetSecretValue permissions](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_GetSecretValue.html).
 
 ### AWS Authentication Best Practices
 
@@ -466,6 +474,17 @@ $cleared = Secrets::clear(); // Remove the cached payload from the configured ca
 
 ## Commands
 
+### `secrets:config-cache`
+
+```bash
+php artisan secrets:config-cache --no-interaction
+php artisan secrets:config-cache --no-interaction --driver='App\Secrets\CustomDriver'
+```
+
+The command reads current Laravel configuration and environment settings, fetches the secrets, and applies the validation rules. It saves the full Laravel config array with only the provider values selected by `config_variables`. The temporary file and the published cache both have mode `0600`. A failed build preserves the previous cache and exits with a nonzero status.
+
+Once the command starts, it uses controlled messages for errors while reloading the environment and configuration, fetching secrets, validating values, or writing the cache. On a cold start, Laravel parses `.env` before Artisan invokes the command. A syntax error at that stage can include part of the malformed line in stderr. Supply sensitive settings through the provider or the container environment so they stay out of `.env` and `.env.*` files used during deployment.
+
 ### `secrets:cache`
 
 Fetches fresh secrets from the provider and stores them in the configured cache.
@@ -485,7 +504,7 @@ Example:
 
 ```bash
 php artisan secrets:cache
-php artisan secrets:cache --driver="App\\Secrets\\CustomDriver"
+php artisan secrets:cache --driver='App\Secrets\CustomDriver'
 ```
 
 ### `secrets:clear`
@@ -508,7 +527,7 @@ php artisan secrets:clear
 
 Reads secrets from the configured cache and lists the resolved secret names.
 
-By default, values are masked.
+By default, values are masked completely.
 
 Use it when:
 
@@ -543,7 +562,7 @@ Use it when:
 
 - you want to verify one specific secret
 - you want to compare cached values with provider values
-- you need one shell-friendly value during CI or deployment scripts
+- a trusted operator needs to inspect a value in a private terminal
 
 Optional flags:
 
@@ -567,29 +586,46 @@ php artisan secrets:get APP_KEY --reveal
 php artisan secrets:get APP_KEY --raw
 ```
 
-### Deployment Example
+Use `--reveal` and `--raw` only for manual inspection in a trusted terminal. In production, both require `--force`.
 
-A typical deployment flow looks like this:
+## Docker deployment
 
-```bash
-php artisan secrets:clear
-php artisan secrets:cache
-php artisan config:cache
-php artisan route:cache
-php artisan event:cache
+Install the entrypoint in the image and configure Docker to run it as the same unprivileged user as Laravel. Run the command after the image is built, inside the running container, with runtime credentials for the provider and a writable cache directory owned by the application user.
+
+```sh
+#!/bin/sh
+set -eu
+
+cd /app
+php artisan secrets:config-cache --no-interaction
+exec "$@"
 ```
 
-This ensures the provider API is contacted during the deployment phase, not during normal request handling.
+For example, use `USER app` and `ENTRYPOINT ["/usr/local/bin/app-entrypoint"]` in the Dockerfile, with the application process as `CMD`. A failed cache build stops the entrypoint before it starts the application. Keep connections made by application service providers lazy during Artisan bootstrap so that the command can run before Redis and database credentials have been populated.
 
-When `APP_ENV=production`, revealing values requires `--force`.
+Laravel's default cache path is `bootstrap/cache/config.php`. Set `APP_CONFIG_CACHE` in the container environment if you use a different location. Keep the cache and its temporary files outside the public document root, and exclude them from Git, the Docker build context, and CI artifacts. Use `secrets:config-cache` for configuration and run any route, event, and view cache commands individually.
+
+For CI, use a fake driver and the command's exit status. This container startup check also uses an exit status to verify the mapped Redis password.
+
+```sh
+php -r '
+require "vendor/autoload.php";
+$app = require "bootstrap/app.php";
+$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$value = config("database.redis.default.password");
+exit(is_string($value) && trim($value) !== "" ? 0 : 1);
+'
+```
+
+After rotating a secret, rerun the command in each deployment that uses it and restart long-lived processes such as PHP-FPM, queue workers, Horizon, or Octane so they reload the configuration.
 
 ## Security Notes
 
 - The package does not fetch provider secrets during normal request handling.
-- Filters operate on secret references, not on secret values.
-- Real values are fetched only after a secret has matched the configured filters.
+- In filter mode, filters select secret references before their values are fetched.
 - Cached secrets should be stored in a cache backend appropriate for your environment.
 - `config_variables` should be treated as an explicit allowlist of Laravel config values that may be overwritten by secrets.
+- Laravel's config cache contains plaintext. Mode `0600` restricts access to the file owner at the filesystem level. The application user and the container administrator can still read it.
 
 ## Testing Status
 

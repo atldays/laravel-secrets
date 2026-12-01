@@ -7,6 +7,7 @@ namespace Atldays\Secrets\Commands;
 use Atldays\Secrets\Facades\Secrets;
 use Atldays\Secrets\Support\SecretsStore;
 use Illuminate\Console\Command;
+use Throwable;
 
 class ListSecretsCommand extends Command
 {
@@ -18,12 +19,19 @@ class ListSecretsCommand extends Command
 
     protected $description = 'List secrets from the configured cache or directly from a provider.';
 
-    public function handle(SecretsStore $store): int
+    public function handle(): int
     {
         $fresh = (bool)$this->option('fresh');
-        $secrets = $fresh
-            ? Secrets::fetch($this->option('driver') ?: null)
-            : Secrets::values();
+        try {
+            $secrets = $fresh ? Secrets::fetch($this->option('driver') ?: null) : Secrets::values();
+            $source = $fresh
+                ? 'the provider'
+                : 'cache key [' . $this->getLaravel()->make(SecretsStore::class)->key() . ']';
+        } catch (Throwable) {
+            $this->components->error('Could not read secrets from the requested source.');
+
+            return self::FAILURE;
+        }
 
         if ($secrets === []) {
             $source = $fresh ? 'provider' : 'configured cache';
@@ -42,13 +50,13 @@ class ListSecretsCommand extends Command
         $this->components->info(sprintf(
             'Showing %d secret(s) from %s.',
             count($secrets),
-            $fresh ? 'the provider' : 'cache key [' . $store->key() . ']',
+            $source,
         ));
 
         foreach ($secrets as $key => $value) {
             $this->components->twoColumnDetail(
                 $key,
-                $revealing ? $value : $this->maskSecretForConsole($value),
+                $revealing ? $value : '********',
             );
         }
 
@@ -64,16 +72,5 @@ class ListSecretsCommand extends Command
         $this->components->error('Revealing secrets in production requires --force.');
 
         return false;
-    }
-
-    protected function maskSecretForConsole(string $value): string
-    {
-        $length = strlen($value);
-
-        if ($length <= 4) {
-            return str_repeat('*', $length);
-        }
-
-        return substr($value, 0, 2) . str_repeat('*', max($length - 4, 4)) . substr($value, -2);
     }
 }

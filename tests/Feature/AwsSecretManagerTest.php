@@ -11,12 +11,52 @@ use Atldays\Secrets\Filters\AwsSecretManagerFilter;
 use Aws\{CommandInterface, MockHandler, Result};
 use Aws\SecretsManager\SecretsManagerClient;
 use Psr\Http\Message\RequestInterface;
+use Spatie\LaravelData\Support\DataConfig;
 use Tests\Fakes\Filters\{PlainPrefixFilter, ProductionTagFilter};
 use Tests\Fakes\NotAFilter;
 use Tests\TestCase;
 
 class AwsSecretManagerTest extends TestCase
 {
+    public function test_it_fetches_a_json_secret_by_exact_name_without_listing_or_filtering(): void
+    {
+        $secretId = 'app/production/config';
+        $driver = new TestAwsSecretManager(
+            config: AwsSecretManagerConfig::from([
+                'secretId' => $secretId,
+                'filters' => NotAFilter::class,
+            ]),
+            fakeClient: $this->mockClient([
+                function (CommandInterface $command) use ($secretId): Result {
+                    $this->assertSame('GetSecretValue', $command->getName());
+                    $this->assertSame($secretId, $command['SecretId']);
+
+                    return new Result(['SecretString' => '{"REDIS_PASSWORD":"  fixture  ","ZERO":"0"}']);
+                },
+            ]),
+        );
+
+        $this->assertSame(['REDIS_PASSWORD' => '  fixture  ', 'ZERO' => '0'], $driver->fetch());
+    }
+
+    public function test_it_fetches_a_plain_secret_by_arn_and_uses_the_returned_name(): void
+    {
+        $secretId = 'arn:aws:secretsmanager:us-east-1:123456789012:secret:app/production/REDIS_PASSWORD-abc123';
+        $driver = new TestAwsSecretManager(
+            config: AwsSecretManagerConfig::from(['secretId' => $secretId]),
+            fakeClient: $this->mockClient([
+                function (CommandInterface $command) use ($secretId): Result {
+                    $this->assertSame('GetSecretValue', $command->getName());
+                    $this->assertSame($secretId, $command['SecretId']);
+
+                    return new Result(['Name' => 'app/production/REDIS_PASSWORD', 'SecretString' => 'fixture']);
+                },
+            ]),
+        );
+
+        $this->assertSame(['REDIS_PASSWORD' => 'fixture'], $driver->fetch());
+    }
+
     public function test_it_fetches_all_available_secrets_when_filters_are_empty(): void
     {
         $driver = new TestAwsSecretManager(
@@ -244,8 +284,13 @@ class AwsSecretManagerTest extends TestCase
 
     public function test_service_provider_resolves_aws_config_from_the_laravel_config_repository(): void
     {
+        $this->app->bind(DataConfig::class, static function (): never {
+            self::fail('Resolving the AWS driver must bypass Laravel Data structure caching.');
+        });
+
         $this->app['config']->set('secrets.drivers.' . AwsSecretManager::class, [
             'region' => 'eu-central-1',
+            'secret_id' => 'app/production/config',
             'version' => '2017-10-17',
             'key_strategy' => 'name',
             'list_max_results' => 2,
@@ -258,9 +303,11 @@ class AwsSecretManagerTest extends TestCase
             ],
         ]);
 
+        $this->assertInstanceOf(AwsSecretManager::class, $this->app->make(AwsSecretManager::class));
         $config = $this->app->make(AwsSecretManagerConfig::class);
 
         $this->assertSame('eu-central-1', $config->region);
+        $this->assertSame('app/production/config', $config->secretId);
         $this->assertSame('2017-10-17', $config->version);
         $this->assertSame('name', $config->keyStrategy);
         $this->assertSame(2, $config->listMaxResults);
