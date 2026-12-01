@@ -483,10 +483,8 @@ class TestAwsSecretManager extends AwsSecretManager
 {
     public int $createClientCalls = 0;
 
-    public function __construct(
-        AwsSecretManagerConfig $config,
-        protected SecretsManagerClient $fakeClient,
-    ) {
+    public function __construct(AwsSecretManagerConfig $config, protected SecretsManagerClient $fakeClient)
+    {
         parent::__construct($config);
     }
 

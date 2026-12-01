@@ -23,9 +23,7 @@ class AwsSecretManager implements Driver
      */
     protected ?array $filters = null;
 
-    public function __construct(
-        protected AwsSecretManagerConfig $config,
-    ) {}
+    public function __construct(protected AwsSecretManagerConfig $config) {}
 
     /**
      * @throws JsonException

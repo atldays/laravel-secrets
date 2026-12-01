@@ -9,9 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 
 class SecondFakeDriver implements Driver
 {
-    public function __construct(
-        protected Config $config,
-    ) {}
+    public function __construct(protected Config $config) {}
 
     public function fetch(): array
     {

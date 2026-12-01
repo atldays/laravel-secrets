@@ -41,7 +41,7 @@ final class FreshConfigApplication
 
     private function bootstrap(Application $app): string
     {
-        $app->instance(LoadEnvironmentVariables::class, new class extends LoadEnvironmentVariables
+        $app->instance(LoadEnvironmentVariables::class, new class() extends LoadEnvironmentVariables
         {
             public function bootstrap(ApplicationContract $app)
             {
@@ -53,7 +53,7 @@ final class FreshConfigApplication
         });
 
         // The enclosing Artisan process already installed PHP's error handlers.
-        $app->instance(HandleExceptions::class, new class
+        $app->instance(HandleExceptions::class, new class()
         {
             public function bootstrap(): void {}
         });
